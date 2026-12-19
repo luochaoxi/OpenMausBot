@@ -46,7 +46,11 @@ jobs:
       # and throws on arm64, so it is skipped; an empty CUA payload
       # is staged instead of x64 binaries. electron-builder.yml
       # expects x64-named staging paths, so point them at the arm64
-      # payloads staged on this runner.
+      # payloads staged on this runner. The after-pack validator
+      # hardcodes the linux-x64 cloudflared target and requires the
+      # x64 CUA payload, so adjust those two checks in the CI
+      # workspace only (no repository code is changed); browser and
+      # DuckDB validation already use the arm64 arch.
       - name: Build arm64 deb
         env:
           OMB_DUCKDB_ARCH: arm64
@@ -63,6 +67,10 @@ jobs:
           if [ -d dist-native/duckdb/linux-arm64 ] && [ ! -e dist-native/duckdb/linux-x64 ]; then
             ln -s linux-arm64 dist-native/duckdb/linux-x64
           fi
+          sed -i 's/\["linux-x64"\]/["linux-arm64"]/' scripts/after-pack.mjs
+          grep -n 'linux-arm64' scripts/after-pack.mjs
+          sed -i 's/if (context.electronPlatformName !== "linux") return;/return; \/\/ arm64 deb: upstream CUA payload is linux\/x64-only/' scripts/after-pack.mjs
+          grep -n 'arm64 deb' scripts/after-pack.mjs
           ls -la dist-native dist-native/browser dist-native/duckdb dist-native/cloudflared
           pnpm exec electron-builder --linux deb --arm64 --publish never
 
