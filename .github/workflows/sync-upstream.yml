@@ -1,0 +1,45 @@
+name: Sync upstream
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Daily at 02:17 UTC (10:17 Asia/Shanghai).
+    - cron: "17 2 * * *"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync main from upstream
+    if: github.repository == 'luochaoxi/OpenMausBot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Merge milind-soni/OpenMausBot:main into this fork's main via
+      # GitHub's merge-upstream (Sync fork) API. This preserves the
+      # fork-only workflow files; on conflict the API returns 409 and
+      # this job fails visibly for manual resolution.
+      - name: Sync fork with upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          response=$(gh api -X POST "repos/${{ github.repository }}/merge-upstream" -f branch=main)
+          echo "$response"
+          merge_type=$(echo "$response" | jq -r '.merge_type // "none"')
+          message=$(echo "$response" | jq -r '.message // ""')
+          echo "merge_type=$merge_type" >> "$GITHUB_OUTPUT"
+          echo "### Upstream sync" >> "$GITHUB_STEP_SUMMARY"
+          echo "- merge_type: \`$merge_type\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- $message" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$merge_type" != "none" ]; then
+            echo "Upstream changed; triggering arm64 deb build."
+            gh workflow run build-arm64-deb.yml --repo "${{ github.repository }}" --ref main
+          else
+            echo "Already up to date with upstream."
+          fi
