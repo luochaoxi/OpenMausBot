@@ -42,10 +42,28 @@ jobs:
 
       # Same steps as `pnpm package:linux`, with the electron-builder
       # target changed from --x64 (AppImage+deb) to deb --arm64.
+      # Upstream `build:cua:linux` staging only supports linux/x64
+      # and throws on arm64, so it is skipped; an empty CUA payload
+      # is staged instead of x64 binaries. electron-builder.yml
+      # expects x64-named staging paths, so point them at the arm64
+      # payloads staged on this runner.
       - name: Build arm64 deb
+        env:
+          OMB_DUCKDB_ARCH: arm64
         run: |
           pnpm package:prepare
-          pnpm build:cua:linux
+          node scripts/prepare-cloudflared.mjs --current
+          mkdir -p dist-native/cua-linux-x64
+          if [ -d dist-native/browser/linux-arm64 ] && [ ! -e dist-native/browser/linux-x64 ]; then
+            ln -s linux-arm64 dist-native/browser/linux-x64
+          fi
+          if [ -f dist-native/cloudflared/linux-arm64/cloudflared ]; then
+            cp dist-native/cloudflared/linux-arm64/cloudflared dist-native/cloudflared/linux-x64/cloudflared
+          fi
+          if [ -d dist-native/duckdb/linux-arm64 ] && [ ! -e dist-native/duckdb/linux-x64 ]; then
+            ln -s linux-arm64 dist-native/duckdb/linux-x64
+          fi
+          ls -la dist-native dist-native/browser dist-native/duckdb dist-native/cloudflared
           pnpm exec electron-builder --linux deb --arm64 --publish never
 
       - name: Verify arm64 deb
