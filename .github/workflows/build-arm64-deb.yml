@@ -1,0 +1,66 @@
+name: Build arm64 deb
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-arm64-deb.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-arm64-deb-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build arm64 deb
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
+
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libarchive-tools rpm fakeroot dpkg file
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Same steps as `pnpm package:linux`, with the electron-builder
+      # target changed from --x64 (AppImage+deb) to deb --arm64.
+      - name: Build arm64 deb
+        run: |
+          pnpm package:prepare
+          pnpm build:cua:linux
+          pnpm exec electron-builder --linux deb --arm64 --publish never
+
+      - name: Verify arm64 deb
+        run: |
+          ls -lh release/*.deb
+          for deb in release/*.deb; do
+            echo "== $deb"
+            dpkg-deb -f "$deb" Package Version Architecture
+            test "$(dpkg-deb -f "$deb" Architecture)" = "arm64"
+          done
+
+      - name: Upload arm64 deb
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: openmausbot-linux-arm64-deb
+          path: release/*.deb
+          if-no-files-found: error
+          retention-days: 30
